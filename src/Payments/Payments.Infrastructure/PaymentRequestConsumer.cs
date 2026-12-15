@@ -38,26 +38,33 @@ public sealed class PaymentRequestConsumer : BackgroundService
     {
         _consumer.Subscribe(_kafkaOptions.PaymentRequestsTopic);
 
-        while (!stoppingToken.IsCancellationRequested)
+        try
         {
-            ConsumeResult<string, string>? result = null;
-            try
+            while (!stoppingToken.IsCancellationRequested)
             {
-                result = _consumer.Consume(stoppingToken);
-                var request = Deserialize(result.Message.Value);
-                if (request is not null)
-                    await SaveToInboxAsync(request, stoppingToken);
+                ConsumeResult<string, string>? result = null;
+                try
+                {
+                    result = _consumer.Consume(stoppingToken);
+                    var request = Deserialize(result.Message.Value);
+                    if (request is not null)
+                        await SaveToInboxAsync(request, stoppingToken);
 
-                _consumer.Commit(result);
-            }
-            catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
-            {
-                _logger.LogError(exception, "Failed to handle payment request.");
-                if (result is not null)
-                    _consumer.Seek(result.TopicPartitionOffset);
+                    _consumer.Commit(result);
+                }
+                catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+                {
+                    _logger.LogError(exception, "Failed to handle payment request.");
+                    if (result is not null)
+                        _consumer.Seek(result.TopicPartitionOffset);
 
-                await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+                    await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+                }
             }
+        }
+        finally
+        {
+            _consumer.Close();
         }
     }
 
